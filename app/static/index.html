@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What do you mean? — 訊息語氣翻譯機</title>
+<!--
+  純 HTML + CSS + JS：不用建置工具、不載入任何外部資源（字型、CDN、圖片都沒有），斷網時除了 Gemini 呼叫以外都能運作。
+  流程：按「翻譯」→ 第 1 次請求 /api/detect（只送句子，判斷語氣；等待時語氣老虎機轉動，回應後停在偵測到的語氣）
+        → 第 2 次請求 /api/rewrite（句子＋語氣＋選填情境；後端會判斷敬語模式）→ 三張卡片依序滑入。
+  生氣＋需要尊敬的對象：預設不產生活潑版，使用者按按鈕才呼叫 /api/lively。
+  不記錄使用者輸入：不使用瀏覽器儲存空間、不設 cookie、不把輸入內容印到主控台。
+-->
+<style>
+  /* ===== 暗色主題：黑灰底，有顏色的地方用亮色（CSS 變數，要改主題只要改這裡）===== */
+  :root {
+    --bg: #0d0e12; --bg2: #14161d; --card: #181b24; --card2: #1e222d; --line: #2c3140;
+    --ink: #eceef6; --muted: #a3a9bf; --dark: #0b0c10;
+    --brand: #a78bfa; --brand2: #5eead4; --radius: 16px;
+    --shadow: 0 8px 28px rgba(0, 0, 0, .45);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: linear-gradient(170deg, var(--bg) 0%, var(--bg2) 100%) fixed; color: var(--ink);
+         font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; line-height: 1.6; min-height: 100vh; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 16px 64px; }
+  h1 { margin: 0; font-size: 2rem; letter-spacing: .01em;
+       background: linear-gradient(90deg, var(--brand), var(--brand2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { margin: 2px 0 20px; color: var(--muted); font-size: 1.02rem; }
+
+  /* ===== 提示橫幅 ===== */
+  .banner { padding: 10px 14px; border-radius: 12px; margin: 0 0 12px; font-size: .92rem; border: 1px solid; }
+  .banner.demo { background: #3a3114; border-color: #6b5a1c; color: #ffe9a3; }
+  .banner.notice { background: #14263f; border-color: #28497a; color: #bcd6ff; }
+  .banner.error { background: #3d1a1d; border-color: #7a2c33; color: #ffc6cb; }
+
+  /* ===== 範例按鈕：六種語氣各一句，亮色對應語氣 ===== */
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .chip { --tone: #a78bfa; border: 1.5px solid var(--tone); color: var(--tone); background: transparent; border-radius: 999px;
+          padding: 6px 12px; font-size: .9rem; cursor: pointer; transition: transform .12s, background .12s, color .12s; font-family: inherit; }
+  .chip:hover { background: var(--tone); color: var(--dark); transform: translateY(-1px); }
+  .chip:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid #c4b5fd; outline-offset: 2px; }
+
+  /* ===== 輸入區 ===== */
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 10px 0 4px; }
+  textarea, input[type=text] { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; color: var(--ink); background: var(--bg); }
+  textarea::placeholder, input::placeholder { color: #7d8399; }
+  textarea { min-height: 96px; resize: vertical; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 12px; }
+  details { margin-top: 8px; } summary { cursor: pointer; color: #c4b5fd; font-size: .92rem; }
+
+  /* 翻譯按鈕：hover 變色＋原地放大（只用 transform，不會推動周圍版面）；按下有按壓感 */
+  .go { margin-top: 14px; width: 100%; border: 0; border-radius: 12px; padding: 12px; font: inherit; font-size: 1.05rem; font-weight: 700;
+        color: var(--dark); cursor: pointer;
+        background: linear-gradient(135deg, #a78bfa, #5eead4, #a78bfa); background-size: 220% 100%; background-position: 0 0;
+        transition: transform .18s ease, background-position .35s ease, box-shadow .18s ease; }
+  .go:hover:not(:disabled) { background-position: 100% 0; transform: scale(1.03); box-shadow: 0 0 0 3px rgba(167, 139, 250, .35); }
+  .go:active:not(:disabled) { transform: scale(.97); box-shadow: none; }
+  .go:disabled { opacity: .6; cursor: wait; }
+
+  /* ===== 結果區 ===== */
+  #result { margin-top: 20px; }
+  .origin { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .origin q { flex: 1 1 240px; font-size: 1.05rem; }
+  .tone-area { display: flex; align-items: center; gap: 10px; }
+  /* 語氣老虎機：判斷語氣時六個語氣的表情符號快速輪轉，/api/detect 回應後停在偵測到的語氣 */
+  .slot { width: 56px; height: 56px; display: grid; place-items: center; font-size: 30px; border-radius: 14px; background: var(--bg);
+          border: 2px solid var(--line); box-shadow: inset 0 0 14px rgba(0, 0, 0, .6); user-select: none; }
+  .slot.spinning { border-color: #fbbf24; animation: jitter .12s linear infinite; }
+  .slot.stopped { border-color: var(--tone, #a78bfa); box-shadow: 0 0 14px color-mix(in srgb, var(--tone, #a78bfa) 55%, transparent); }
+  .tone-badge { --tone: #cbd5e1; display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; color: var(--dark);
+                background: var(--tone); font-weight: 700; animation: pop .35s ease-out both; }
+  .tone-badge.loading { background: var(--card2); color: var(--muted); animation: none; font-weight: 500; }
+  #status { margin: 12px 2px 0; color: var(--muted); font-size: .95rem; min-height: 1.5em; }
+  /* 輪播提示語：純裝飾，不代表真實進度 */
+  #hint { margin: 2px 2px 10px; color: #c4b5fd; font-size: .95rem; min-height: 1.5em; transition: opacity .3s; }
+
+  /* 敬語模式列 */
+  .honorific { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; padding: 10px 14px; border-radius: 12px;
+               background: var(--card); border: 1px solid var(--line); font-size: .92rem; }
+  .honorific b { color: var(--brand2); }
+  .honorific .who { color: var(--muted); }
+  .honorific label { margin: 0 0 0 auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink); }
+
+  .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 2px 4px; font-size: .88rem; color: var(--muted); }
+  /* AI 自評的新增內容標示（暗色底：半透明黃底＋淺黃字＋黃色底線，文字對比度夠；可用開關隱藏）*/
+  mark.added, .legend-sample { background: rgba(250, 204, 21, .28); color: #fff3b0; box-shadow: inset 0 -2px 0 #facc15; border-radius: 3px; padding: 0 3px; }
+  .hide-marks mark.added { background: none; box-shadow: none; color: inherit; }
+
+  .cards { display: grid; gap: 14px; margin-top: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; border-left: 6px solid var(--tone, #a78bfa);
+          animation: slideIn .45s ease-out both; animation-delay: var(--delay, 0s); }
+  .card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--tone, #a78bfa); display: flex; justify-content: space-between; align-items: center; }
+  .card p { margin: 0; font-size: 1.08rem; white-space: pre-wrap; word-break: break-word; }
+  .card .reminder { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); font-size: .85rem; color: #ffd9a0; }
+  .copy { border: 1.5px solid var(--line); background: var(--card2); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
+  .copy:hover { border-color: var(--brand); color: #d8ccff; }
+  .copy.done { background: #12301f; border-color: #3f8f5f; color: #a8f0c6; }
+  .risk { border-style: dashed; color: #ffd9a0; border-color: #8a6a2c; }
+
+  /* ===== 骨架卡片（等待用）：閃爍只是裝飾，不代表真實進度；真實進度看上面的「狀態文字」===== */
+  .skeleton { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .sk-line { height: 14px; border-radius: 7px; margin: 10px 0; background: linear-gradient(90deg, #232736 25%, #2e3345 50%, #232736 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+  .sk-line.short { width: 40%; } .sk-line.mid { width: 75%; }
+
+  /* ===== 提示（複製成功）===== */
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: #eceef6; color: var(--dark); padding: 8px 18px;
+           border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; font-size: .92rem; font-weight: 600; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+  @keyframes jitter { 0% { transform: translateY(-2px); } 50% { transform: translateY(2px); } 100% { transform: translateY(-2px); } }
+
+  /* 使用者設定「減少動態效果」時，關掉所有動畫與位移（老虎機改成不轉動，直接顯示結果）*/
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .go:hover:not(:disabled), .go:active:not(:disabled), .chip:hover { transform: none; }
+  }
+  /* 手機版 */
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } .honorific label { margin-left: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>What do you mean?</h1>
+  <p class="sub">訊息語氣翻譯機</p>
+
+  <div id="demoBanner" class="banner demo" hidden>目前是「示範，非模型輸出」：沒有設定 Gemini 金鑰，下面的結果只是簡單規則產生的假內容。</div>
+
+  <!-- 範例按鈕：範例句都是自己編的，不取自 data/labeled.csv。按下去只是把句子填進輸入框 -->
+  <div class="examples" id="examples" aria-label="範例句">
+    <button class="chip" style="--tone:#cbd5e1" data-text="請問明天的小組討論幾點開始？">😐 中性</button>
+    <button class="chip" style="--tone:#fbbf24" data-text="你那份資料什麼時候可以給我？我今天要用">⏰ 催促</button>
+    <button class="chip" style="--tone:#ff6b6b" data-text="你又沒問我就把我的外套拿去穿，真的很不爽">😠 生氣</button>
+    <button class="chip" style="--tone:#c4a1ff" data-text="我整個週末都在幫你準備簡報，結果你連一句謝謝都沒說">🥺 委屈</button>
+    <button class="chip" style="--tone:#2dd4bf" data-text="哇，這個網站載入速度真是快得驚人啊">😮‍💨 抱怨（反諷）</button>
+    <button class="chip" style="--tone:#ff7ac6" data-text="這週六我已經有安排了，沒辦法去耶">🙅 拒絕</button>
+  </div>
+
+  <section class="panel">
+    <label for="text">想傳的訊息</label>
+    <textarea id="text" maxlength="500" placeholder="例如：你到底什麼時候要交？"></textarea>
+    <details>
+      <summary>補充情境（選填，只用在改寫，不影響語氣判斷）</summary>
+      <div class="grid">
+        <div><label for="target">對象（填了才會判斷要不要用敬語）</label><input type="text" id="target" maxlength="50" placeholder="例如：組員、老師、客戶"></div>
+        <div><label for="relation">關係</label><input type="text" id="relation" maxlength="50" placeholder="例如：不太熟"></div>
+        <div><label for="situation">情境</label><input type="text" id="situation" maxlength="200" placeholder="例如：明天要分組報告"></div>
+        <div><label for="goal">想達成的目標</label><input type="text" id="goal" maxlength="100" placeholder="例如：希望他今天回覆"></div>
+      </div>
+    </details>
+    <button class="go" id="go">翻譯</button>
+  </section>
+
+  <section id="result" hidden aria-live="polite">
+    <div id="notices"></div>
+    <div class="origin">
+      <q id="originText"></q>
+      <div class="tone-area">
+        <div class="slot" id="slot" aria-hidden="true">🎰</div>
+        <span class="tone-badge loading" id="toneBadge">語氣判斷中…</span>
+      </div>
+    </div>
+    <div id="status"></div>
+    <div id="hint"></div>
+    <div class="honorific" id="honorific" hidden>
+      <span>🎩 敬語模式：<b id="honorificState">關</b></span>
+      <span class="who" id="honorificWho"></span>
+      <label><input type="checkbox" id="honorificToggle"> 手動切換敬語模式（切換後會重新改寫）</label>
+    </div>
+    <div class="tools" id="tools" hidden>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--ink)">
+        <input type="checkbox" id="markToggle" checked> 標出 AI 新增內容
+      </label>
+      <span><span class="legend-sample">黃底</span> ＝ AI 自評的新增內容，僅供參考，可能漏標或誤標</span>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// ===== 六種語氣：名稱、表情符號、亮色（代號對應後端 TONES）=====
+const TONES = {
+  0: { name: "中性", emoji: "😐", color: "#cbd5e1" },
+  1: { name: "催促", emoji: "⏰", color: "#fbbf24" },
+  2: { name: "生氣", emoji: "😠", color: "#ff6b6b" },
+  3: { name: "委屈", emoji: "🥺", color: "#c4a1ff" },
+  4: { name: "抱怨", emoji: "😮‍💨", color: "#2dd4bf" },
+  5: { name: "拒絕", emoji: "🙅", color: "#ff7ac6" },
+};
+const VERSIONS = [
+  { key: "gentle", label: "🌿 溫和版", color: "#5eead4" },
+  { key: "formal", label: "📋 正式版", color: "#7cb6ff" },
+  { key: "lively", label: "🎉 活潑版", color: "#ffc857" },
+];
+// 輪播提示語：純裝飾，「不代表真實進度」（真實進度只看上面的狀態文字與已等待秒數）
+const HINTS = ["正在把火氣調成小火…", "正在解讀弦外之音…", "正在幫句子換上得體的外套…", "正在把尖刺磨成圓角…",
+               "正在確認沒有偷偷加戲…", "正在翻找最剛好的語氣…", "正在對著鏡子練習說這句話…"];
+// 使用者開了「減少動態效果」：老虎機不轉動、卡片不逐張延遲
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// 開頁時問後端是不是示範模式（不會回傳金鑰）
+fetch("/api/status").then(r => r.json()).then(s => { $("demoBanner").hidden = !s.demo; }).catch(() => {});
+
+// ===== 範例按鈕：只把句子填進輸入框 =====
+document.querySelectorAll("#examples .chip").forEach(btn => {
+  btn.addEventListener("click", () => { $("text").value = btn.dataset.text; $("text").focus(); });
+});
+
+// ===== 小工具 =====
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;   // 一律用 textContent，避免模型輸出被當成 HTML 執行
+  return e;
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1500);
+}
+async function postJSON(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    let detail = ""; try { detail = (await res.json()).detail; } catch (e) {}
+    const err = new Error(typeof detail === "string" && detail ? detail : ("HTTP " + res.status)); err.status = res.status; throw err;
+  }
+  return res.json();
+}
+// 把錯誤轉成友善的說明
+function friendlyError(e) {
+  if (e.status === 400) return e.message;
+  if (e.status === 422) return "輸入的內容太長了，請縮短一點（訊息最多 500 字）。";
+  if (e.status === 429) return "Gemini 的使用額度暫時用完了，請過一陣子再試。（" + e.message + "）";
+  if (e.status === 504) return "等了 60 秒 Gemini 還是沒有回應，請稍後再試一次。";
+  if (e.status) return "改寫服務暫時出了問題（" + e.status + "），請稍後再試。";
+  return "連不上伺服器，請確認網路或後端有沒有在執行。";   // fetch 本身失敗（沒有 status）
+}
+
+// ===== 標出 AI 新增內容：用 added_spans 在文字中找出位置，包上 <mark> =====
+// added_spans 是模型自評，沒有驗證；這裡只負責畫出來。
+function renderWithMarks(p, text, spans) {
+  const ranges = [];
+  for (const s of spans || []) {
+    let from = 0, i;
+    while (s && (i = text.indexOf(s, from)) !== -1) { ranges.push([i, i + s.length]); from = i + s.length; }
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [];                                   // 合併重疊的區段
+  for (const r of ranges) {
+    if (merged.length && r[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r[1]);
+    else merged.push(r.slice());
+  }
+  let pos = 0;
+  for (const [a, b] of merged) {
+    if (a > pos) p.append(text.slice(pos, a));
+    p.append(el("mark", "added", text.slice(a, b)));
+    pos = b;
+  }
+  if (pos < text.length) p.append(text.slice(pos));
+}
+
+// ===== 複製：點擊後顯示「已複製」=====
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {                                          // 舊瀏覽器或非安全環境的備案
+    const ta = el("textarea"); ta.value = text; document.body.append(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e2) {} ta.remove();
+  }
+  btn.textContent = "已複製 ✓"; btn.classList.add("done"); toast("已複製");
+  setTimeout(() => { btn.textContent = "複製"; btn.classList.remove("done"); }, 1500);
+}
+
+// ===== 語氣老虎機 =====
+// 轉動：每 70 毫秒換下一個語氣的表情符號。停止的時間 = /api/detect 回應的時間（真實進度）；
+// 回應後依序變慢、停在偵測到的語氣（變慢約 1 秒只是動畫效果，這段時間改寫請求已經同時送出）。
+const slot = { timer: null, idx: 0, gen: 0 };   // gen：每次開始／出錯就 +1，讓還在變慢的舊動畫自己停掉
+function slotShow(i) { slot.idx = i % 6; $("slot").textContent = TONES[slot.idx].emoji; }
+function slotStart() {
+  clearInterval(slot.timer); slot.gen++;
+  const s = $("slot"); s.className = "slot spinning"; s.style.removeProperty("--tone");
+  if (reduceMotion) { s.textContent = "⏳"; return; }          // 減少動態：不轉動
+  slot.timer = setInterval(() => slotShow(slot.idx + 1), 70);
+}
+async function slotStop(toneId) {                      // 回傳時動畫已經停好
+  clearInterval(slot.timer);
+  const s = $("slot"), gen = slot.gen;
+  if (!reduceMotion) {
+    const steps = 4 + ((((toneId - slot.idx - 4) % 6) + 6) % 6);   // 走 4~9 步，剛好停在 toneId
+    for (let i = 0; i < steps; i++) {
+      slotShow(slot.idx + 1); await sleep(Math.min(60 + i * 30, 200));
+      if (gen !== slot.gen) return;                  // 中途出錯或重新開始：不要再改畫面
+    }
+  }
+  if (gen !== slot.gen) return;
+  slotShow(toneId);
+  s.className = "slot stopped"; s.style.setProperty("--tone", TONES[toneId].color);
+}
+function slotError() { clearInterval(slot.timer); slot.gen++; const s = $("slot"); s.className = "slot"; s.textContent = "⚠️"; }
+
+// ===== 畫面狀態 =====
+let runId = 0;            // 每按一次翻譯 +1；舊的請求回來時發現編號不同就丟掉，避免結果互相覆蓋
+let timer = null, hintTimer = null;
+let state = null;         // 這次翻譯的內容（改寫、按需活潑版都用它，不重新讀輸入框）
+
+// 狀態文字對應「真實進度」：第 1 次請求進行中 = 讀懂語氣；第 2 次 = 改寫。已等待秒數也是真的計時。
+function setStatus(msg, note) {
+  clearInterval(timer);
+  const t0 = Date.now();
+  const draw = () => { $("status").textContent = `${msg} 已等待 ${Math.floor((Date.now() - t0) / 1000)} 秒${note ? "（" + note + "）" : ""}`; };
+  draw(); timer = setInterval(draw, 1000);
+}
+function clearStatus() { clearInterval(timer); clearInterval(hintTimer); $("status").textContent = ""; $("hint").textContent = ""; }
+// 輪播提示語（只在改寫階段顯示）：裝飾用
+function startHints() {
+  clearInterval(hintTimer);
+  let i = Math.floor(Math.random() * HINTS.length);
+  const show = () => { $("hint").textContent = HINTS[i % HINTS.length]; i++; };
+  show(); hintTimer = setInterval(show, 2200);
+}
+
+// 骨架卡片：閃爍動畫「只是裝飾」，不代表進度（真實進度請看 #status）
+function showSkeleton() {
+  const box = $("cards"); box.replaceChildren();
+  for (let i = 0; i < 3; i++) {
+    const s = el("div", "skeleton");
+    s.append(el("div", "sk-line short"), el("div", "sk-line"), el("div", "sk-line mid"));
+    box.append(s);
+  }
+}
+function showTone(r) {
+  const t = TONES[r.tone];
+  const b = $("toneBadge");
+  b.className = "tone-badge"; b.style.setProperty("--tone", t.color);
+  b.textContent = `${t.emoji} ${t.name}`;
+  b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";   // 重新觸發彈出動畫
+}
+function showNotices(r) {
+  $("notices").replaceChildren(...r.notices.map(n => el("div", "banner " + (r.demo ? "demo" : "notice"), n)));
+}
+function showError(msg, withFallback) {
+  clearStatus(); slotError();
+  const box = el("div", "banner error", msg);
+  if (withFallback) {
+    const b = el("button", "copy", "看預先存好的備案內容（不是你輸入的句子）");
+    b.style.marginLeft = "8px";
+    b.addEventListener("click", showFallback);
+    box.append(b);
+  }
+  $("notices").replaceChildren(box);
+  $("cards").replaceChildren(); $("honorific").hidden = true; $("tools").hidden = true;
+}
+async function showFallback() {
+  const fb = await fetch("/api/fallback").then(r => r.json());
+  $("originText").textContent = "（備案範例）" + fb.text;
+  await slotStop(fb.tone); showTone(fb); showNotices(fb); showHonorific(fb); renderCards(fb); clearStatus();
+}
+
+// ===== 敬語模式列 =====
+function showHonorific(r) {
+  const box = $("honorific");
+  if (r.honorific_mode === null || r.honorific_mode === undefined) { box.hidden = true; return; }
+  box.hidden = false;
+  $("honorificState").textContent = r.honorific_mode ? "開" : "關";
+  const how = { model: "AI 判斷", override: "你手動指定", default: "沒填對象，預設關" }[r.honorific_source] || "";
+  const who = r.target_type ? `偵測到的對象：${r.target_type}` : "";
+  $("honorificWho").textContent = [who, how && `（${how}）`].filter(Boolean).join(" ");
+  $("honorificToggle").checked = !!r.honorific_mode;
+}
+
+// ===== 卡片 =====
+function addCard(box, v, data, delayIndex, reminder) {
+  const card = el("div", "card");
+  card.style.setProperty("--tone", v.color);
+  card.style.setProperty("--delay", reduceMotion ? "0s" : (delayIndex * 0.15) + "s");   // 依序滑入
+  const h = el("h3"); h.append(el("span", "", v.label));
+  const btn = el("button", "copy", "複製"); btn.addEventListener("click", () => copyText(data.text, btn));
+  h.append(btn);
+  const p = el("p"); renderWithMarks(p, data.text, data.added_spans);
+  card.append(h, p);
+  if (reminder) card.append(el("div", "reminder", reminder));
+  box.append(card);
+}
+function renderCards(r) {
+  const box = $("cards"); box.replaceChildren();
+  let n = 0;
+  for (const v of VERSIONS) {
+    const data = r.versions[v.key];
+    if (!data || !data.text) continue;
+    addCard(box, v, data, n++);
+  }
+  // 生氣＋需要尊敬的對象：預設沒有活潑版；使用者明確按下按鈕才會呼叫
+  if (r.lively_withheld) {
+    const ask = el("div", "card"); ask.id = "livelyAsk";
+    ask.style.setProperty("--tone", "#ffc857");
+    ask.style.setProperty("--delay", reduceMotion ? "0s" : (n * 0.15) + "s");
+    const b = el("button", "copy risk", "我知道風險，仍想看活潑版");
+    b.addEventListener("click", () => askLively(b));
+    ask.append(el("h3", "", "🎉 活潑版（預設不提供）"), b);
+    box.append(ask);
+  }
+  $("tools").hidden = n === 0;
+}
+async function askLively(btn) {
+  const id = runId;
+  btn.disabled = true; btn.textContent = "產生中…";
+  try {
+    const r = await postJSON("/api/lively", {
+      text: state.text, tone: state.tone, target: state.target, relation: state.relation, situation: state.situation, goal: state.goal,
+      honorific_mode: !!state.honorific, has_threat_or_abuse: false,
+    });
+    if (id !== runId) return;
+    const reminder = r.notices.find(n => n.startsWith("提醒")) || "";
+    const ask = $("livelyAsk"); const holder = el("div"); ask.replaceWith(holder);
+    addCard(holder, VERSIONS[2], r.versions.lively, 0, reminder);
+    holder.firstChild.style.setProperty("--delay", "0s");
+  } catch (e) {
+    if (id !== runId) return;
+    btn.disabled = false; btn.textContent = "我知道風險，仍想看活潑版";
+    toast(friendlyError(e).slice(0, 40));
+    $("notices").prepend(el("div", "banner error", friendlyError(e)));
+  }
+}
+
+// 開關：隱藏／顯示新增內容標示
+$("markToggle").addEventListener("change", (e) => { $("cards").classList.toggle("hide-marks", !e.target.checked); });
+
+// ===== 改寫階段（第一次翻譯與「切換敬語模式」都走這裡）=====
+async function doRewrite(id, override) {
+  $("go").disabled = true; $("honorificToggle").disabled = true;
+  $("tools").hidden = true; showSkeleton();
+  setStatus("✍️ 正在改寫成三個版本…", "為了遵守呼叫頻率限制，兩次請求之間會自動間隔幾秒");
+  startHints();
+  try {
+    const r = await postJSON("/api/rewrite", {
+      text: state.text, tone: state.tone, has_threat_or_abuse: false,
+      target: state.target, relation: state.relation, situation: state.situation, goal: state.goal,
+      honorific_override: override,                    // null = 由 AI 判斷；true／false = 使用者指定
+    });
+    if (id !== runId) return;
+    state.honorific = r.honorific_mode;
+    showNotices(r); showHonorific(r); renderCards(r); clearStatus();
+  } catch (e) {
+    if (id === runId) showError(friendlyError(e), e.status !== 400 && e.status !== 422);
+  } finally {
+    if (id === runId) { $("go").disabled = false; $("go").textContent = "翻譯"; $("honorificToggle").disabled = false; }
+  }
+}
+// 使用者手動切換敬語模式 → 用同一句、同樣的欄位重新改寫（不重新判斷語氣）
+$("honorificToggle").addEventListener("change", (e) => {
+  if (!state) return;
+  const id = ++runId;
+  doRewrite(id, e.target.checked);
+});
+
+// ===== 主流程：兩次請求 =====
+$("go").addEventListener("click", async () => {
+  const text = $("text").value.trim();
+  if (!text) { $("text").focus(); toast("請先輸入想說的話"); return; }
+  const id = ++runId;
+  state = { text, tone: null, honorific: null, target: $("target").value, relation: $("relation").value,
+            situation: $("situation").value, goal: $("goal").value };
+  $("go").disabled = true; $("go").textContent = "處理中…";
+  $("result").hidden = false; $("tools").hidden = true; $("honorific").hidden = true; $("notices").replaceChildren();
+  $("originText").textContent = text;
+  const badge = $("toneBadge"); badge.className = "tone-badge loading"; badge.textContent = "語氣判斷中…";
+  showSkeleton(); slotStart();
+  try {
+    // 第 1 次請求：只送句子，判斷語氣。老虎機轉動到這個請求回來為止。
+    setStatus("🔍 正在讀懂語氣…");
+    const detected = await postJSON("/api/detect", { text });
+    if (id !== runId) return;
+    state.tone = detected.tone;
+    const stopping = slotStop(detected.tone);          // 老虎機開始變慢、停下（不等它，改寫請求同時送出）
+    if (detected.has_threat_or_abuse) {                // 威脅或辱罵：不改寫，只顯示提示
+      await stopping; showTone(detected); showNotices(detected); clearStatus(); $("cards").replaceChildren();
+      $("go").disabled = false; $("go").textContent = "翻譯"; return;
+    }
+    stopping.then(() => { if (id === runId) showTone(detected); });   // 標籤在老虎機停下後才出現
+    await doRewrite(id, null);                         // 第 2 次請求：帶語氣與選填的情境去改寫
+  } catch (e) {
+    if (id === runId) { showError(friendlyError(e), e.status !== 400 && e.status !== 422); $("go").disabled = false; $("go").textContent = "翻譯"; }
+  }
+});
+</script>
+</body>
+</html>

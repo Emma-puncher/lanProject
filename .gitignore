@@ -1,0 +1,18 @@
+# 金鑰與環境
+.env
+.venv*/
+venv*/
+env/
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# 系統檔
+.DS_Store
+
+# 原始、未去識別化的資料不要進版本控制（labeled.csv 與去識別化資料可以）
+data/raw/

@@ -1,0 +1,54 @@
+{
+  "model": [
+    "gemini-3.5-flash-lite"
+  ],
+  "interface": "client.models.generate_content",
+  "dates": [
+    "2026-12-09"
+  ],
+  "prompt_sha": "420db61ca0f7",
+  "seed": 42,
+  "n_per_class": {
+    "中性": 3,
+    "催促": 2,
+    "生氣": 3,
+    "委屈": 2,
+    "抱怨": 2,
+    "拒絕": 3
+  },
+  "main_ids": [
+    "S129",
+    "M063",
+    "M009",
+    "M093",
+    "M028",
+    "M164",
+    "M096",
+    "S146",
+    "M027",
+    "S099",
+    "M094",
+    "S053",
+    "M007",
+    "M185",
+    "M021"
+  ],
+  "hard_ids": [
+    "S101",
+    "M066",
+    "M035"
+  ],
+  "humor_ids": [
+    "M185",
+    "M009",
+    "M007",
+    "S053"
+  ],
+  "n_tasks": 44,
+  "n_failed": 0,
+  "generation_config_sent": {
+    "temperature": 0
+  },
+  "min_interval_s": 5,
+  "call_deadline_s": 60
+}

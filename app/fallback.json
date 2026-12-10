@@ -1,0 +1,30 @@
+{
+  "text": "你可以快點回我嗎",
+  "tone": 1,
+  "tone_name": "催促",
+  "versions": {
+    "gentle": {
+      "text": "【示範】不好意思，想跟你說：你可以快點回我嗎",
+      "added_spans": []
+    },
+    "formal": {
+      "text": "【示範】您好，關於此事：你可以快點回我嗎",
+      "added_spans": []
+    },
+    "lively": {
+      "text": "【示範】小小提醒～你可以快點回我嗎",
+      "added_spans": []
+    }
+  },
+  "notices": [
+    "這是預先存好的備案內容（示範，非模型輸出）。拿到 Gemini 金鑰後，請改成真實模型輸出再用於現場展示。"
+  ],
+  "demo": true,
+  "dropped_spans": 0,
+  "prompt_version": "v2",
+  "has_threat_or_abuse": false,
+  "honorific_mode": false,
+  "honorific_source": "default",
+  "target_type": "",
+  "lively_withheld": false
+}

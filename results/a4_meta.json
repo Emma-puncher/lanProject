@@ -1,0 +1,20 @@
+{
+  "model": [
+    "gemini-3.5-flash-lite"
+  ],
+  "interface": "client.models.generate_content",
+  "dates": [
+    "2026-12-09"
+  ],
+  "prompt_sha": "d934bb3fb406",
+  "generation_config_sent": {
+    "temperature": 0
+  },
+  "note": "官方文件：Gemini 3.6 以上會忽略 temperature；本次為 3.5 系列，未另外驗證 temperature 是否生效；可重現性靠 a4_raw.jsonl 快取",
+  "min_interval_s": 5,
+  "call_deadline_s": 60,
+  "n_test": 84,
+  "n_ok": 84,
+  "n_failed": 0,
+  "n_failed_parse_error": 0
+}

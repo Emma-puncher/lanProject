@@ -1,0 +1,4 @@
+﻿,accuracy,macro-F1,test size,failed (counted wrong)
+A1(a) real only,0.607,0.561,84,0
+A1(b) real+synthetic,0.607,0.572,84,0
+A4 zero-shot,0.69,0.696,84,0

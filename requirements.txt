@@ -1,0 +1,23 @@
+# 安裝：pip install -r requirements.txt
+# 版本先不寫死，之後環境穩定再固定。
+
+# --- Gemini 呼叫 ---
+google-genai
+python-dotenv
+pydantic
+
+# --- A1：TF-IDF + 邏輯迴歸，與報告 ipynb ---
+pandas
+scikit-learn
+matplotlib
+jupyter
+
+# --- 網頁後端 ---
+fastapi
+uvicorn
+
+# --- 測試 ---
+pytest
+httpx   # FastAPI 的 TestClient 需要
+
+# A2 選配的 ckip-transformers（GPL-3.0）先不放，真的要做再加。
