@@ -59,6 +59,16 @@
   .go:active:not(:disabled) { transform: scale(.97); box-shadow: none; }
   .go:disabled { opacity: .6; cursor: wait; }
 
+  /* 關係三級：分段按鈕（單選）*/
+  .seg { display: flex; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); }
+  .seg label { flex: 1; margin: 0; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span { display: block; text-align: center; padding: 9px 4px; font-size: .9rem; color: var(--ink); cursor: pointer; border-right: 1px solid var(--line); }
+  .seg label:last-child span { border-right: 0; }
+  .seg input:checked + span { background: #5b4bb5; color: #fff; font-weight: 700; }
+  .seg input:focus-visible + span { outline: 3px solid #c4b5fd; outline-offset: -3px; }
+  .seg:has(input:disabled) { opacity: .6; }
+
   /* ===== 結果區 ===== */
   #result { margin-top: 20px; }
   .origin { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
@@ -99,6 +109,28 @@
   .copy.done { background: #12301f; border-color: #3f8f5f; color: #a8f0c6; }
   .risk { border-style: dashed; color: #ffd9a0; border-color: #8a6a2c; }
 
+
+  /* ===== 卡片：編輯、版本切換、不滿意面板 ===== */
+  .card .head-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .card .editor { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; background: var(--card2); color: var(--ink); border: 1.5px solid var(--brand);
+                  border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 1.08rem; line-height: 1.5; }
+  .tag-edited { font-size: .75rem; color: #d8ccff; border: 1px solid var(--brand); border-radius: 999px; padding: 1px 8px; margin-left: 8px; font-weight: 500; }
+  .card .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .copy:disabled { opacity: .45; cursor: not-allowed; }
+  .copy.sm { padding: 2px 10px; }
+  .panel { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; background: rgba(255,255,255,.02); }
+  .panel .opts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: .9rem; }
+  .panel .opts label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .panel input[type=text] { width: 100%; box-sizing: border-box; background: var(--card2); color: var(--ink); border: 1.5px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: .92rem; margin-bottom: 8px; }
+  .card .note { margin-top: 8px; font-size: .85rem; color: #ffd9a0; }
+  .card .err { margin-top: 8px; font-size: .88rem; color: #ffb4b4; }
+  .card .busy .sk-line { margin: 8px 0; }
+  .card .busy-hint { font-size: .85rem; color: var(--muted); }
+
+  /* ===== 自傷訊號的固定訊息卡：平靜樣式，不用鮮豔顏色與表情符號，沒有任何操作按鈕 ===== */
+  .calm { background: var(--card2); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; line-height: 1.8; font-size: 1.05rem; color: var(--ink); }
+  .reply-card .tag { display: inline-block; font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; margin-left: 8px; font-weight: 500; }
+
   /* ===== 骨架卡片（等待用）：閃爍只是裝飾，不代表真實進度；真實進度看上面的「狀態文字」===== */
   .skeleton { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
   .sk-line { height: 14px; border-radius: 7px; margin: 10px 0; background: linear-gradient(90deg, #232736 25%, #2e3345 50%, #232736 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
@@ -120,7 +152,7 @@
     .go:hover:not(:disabled), .go:active:not(:disabled), .chip:hover { transform: none; }
   }
   /* 手機版 */
-  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } .honorific label { margin-left: 0; } }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } .honorific label { margin-left: 0; } .card h3 { flex-direction: column; align-items: flex-start; gap: 6px; } .card .head-btns { justify-content: flex-start; } }
 </style>
 </head>
 <body>
@@ -147,7 +179,15 @@
       <summary>補充情境（選填，只用在改寫，不影響語氣判斷）</summary>
       <div class="grid">
         <div><label for="target">對象（填了才會判斷要不要用敬語）</label><input type="text" id="target" maxlength="50" placeholder="例如：組員、老師、客戶"></div>
-        <div><label for="relation">關係</label><input type="text" id="relation" maxlength="50" placeholder="例如：不太熟"></div>
+        <div>
+          <label id="relationLabel">關係（對象需要尊敬時，會調整敬語的輕重）</label>
+          <div class="seg" role="radiogroup" aria-labelledby="relationLabel" id="relationship">
+            <label><input type="radio" name="relationship" value="unspecified" checked><span>未指定</span></label>
+            <label><input type="radio" name="relationship" value="distant"><span>不熟</span></label>
+            <label><input type="radio" name="relationship" value="normal"><span>普通</span></label>
+            <label><input type="radio" name="relationship" value="close"><span>很熟</span></label>
+          </div>
+        </div>
         <div><label for="situation">情境</label><input type="text" id="situation" maxlength="200" placeholder="例如：明天要分組報告"></div>
         <div><label for="goal">想達成的目標</label><input type="text" id="goal" maxlength="100" placeholder="例如：希望他今天回覆"></div>
       </div>
@@ -194,6 +234,15 @@ const TONES = {
   4: { name: "抱怨", emoji: "😮‍💨", color: "#2dd4bf" },
   5: { name: "拒絕", emoji: "🙅", color: "#ff7ac6" },
 };
+// 不需要改寫的四個類別（代號 6–9，老虎機一起轉）；low 用沉靜的藍灰色
+const EXTRA = {
+  positive: { id: 6, name: "正向", emoji: "💗", color: "#f9a8d4" },
+  chat:     { id: 7, name: "閒聊", emoji: "💬", color: "#86efac" },
+  low:      { id: 8, name: "自述低落", emoji: "🌧️", color: "#93a8c8" },
+  other:    { id: 9, name: "其他", emoji: "❔", color: "#a1a8bd" },
+};
+const ALL = [...Object.values(TONES), ...Object.values(EXTRA)];      // 用代號當索引（0–5 語氣、6–9 新類別）
+const catIndex = (r) => (r.tone !== null && r.tone !== undefined) ? r.tone : EXTRA[r.category].id;
 const VERSIONS = [
   { key: "gentle", label: "🌿 溫和版", color: "#5eead4" },
   { key: "formal", label: "📋 正式版", color: "#7cb6ff" },
@@ -281,7 +330,7 @@ async function copyText(text, btn) {
 // 轉動：每 70 毫秒換下一個語氣的表情符號。停止的時間 = /api/detect 回應的時間（真實進度）；
 // 回應後依序變慢、停在偵測到的語氣（變慢約 1 秒只是動畫效果，這段時間改寫請求已經同時送出）。
 const slot = { timer: null, idx: 0, gen: 0 };   // gen：每次開始／出錯就 +1，讓還在變慢的舊動畫自己停掉
-function slotShow(i) { slot.idx = i % 6; $("slot").textContent = TONES[slot.idx].emoji; }
+function slotShow(i) { slot.idx = i % ALL.length; $("slot").textContent = ALL[slot.idx].emoji; }
 function slotStart() {
   clearInterval(slot.timer); slot.gen++;
   const s = $("slot"); s.className = "slot spinning"; s.style.removeProperty("--tone");
@@ -292,7 +341,7 @@ async function slotStop(toneId) {                      // 回傳時動畫已經�
   clearInterval(slot.timer);
   const s = $("slot"), gen = slot.gen;
   if (!reduceMotion) {
-    const steps = 4 + ((((toneId - slot.idx - 4) % 6) + 6) % 6);   // 走 4~9 步，剛好停在 toneId
+    const steps = 4 + ((((toneId - slot.idx - 4) % ALL.length) + ALL.length) % ALL.length);   // 走 4~9 步，剛好停在 toneId
     for (let i = 0; i < steps; i++) {
       slotShow(slot.idx + 1); await sleep(Math.min(60 + i * 30, 200));
       if (gen !== slot.gen) return;                  // 中途出錯或重新開始：不要再改畫面
@@ -300,8 +349,9 @@ async function slotStop(toneId) {                      // 回傳時動畫已經�
   }
   if (gen !== slot.gen) return;
   slotShow(toneId);
-  s.className = "slot stopped"; s.style.setProperty("--tone", TONES[toneId].color);
+  s.className = "slot stopped"; s.style.setProperty("--tone", ALL[toneId].color);
 }
+function slotCalm() { clearInterval(slot.timer); slot.gen++; const s = $("slot"); s.className = "slot"; s.textContent = ""; s.style.removeProperty("--tone"); }   // 自傷訊號：立刻停止，不顯示圖案
 function slotError() { clearInterval(slot.timer); slot.gen++; const s = $("slot"); s.className = "slot"; s.textContent = "⚠️"; }
 
 // ===== 畫面狀態 =====
@@ -326,17 +376,17 @@ function startHints() {
 }
 
 // 骨架卡片：閃爍動畫「只是裝飾」，不代表進度（真實進度請看 #status）
-function showSkeleton() {
+function showSkeleton(n = 3) {
   const box = $("cards"); box.replaceChildren();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < n; i++) {
     const s = el("div", "skeleton");
     s.append(el("div", "sk-line short"), el("div", "sk-line"), el("div", "sk-line mid"));
     box.append(s);
   }
 }
 function showTone(r) {
-  const t = TONES[r.tone];
-  const b = $("toneBadge");
+  const t = ALL[catIndex(r)];
+  const b = $("toneBadge"); b.hidden = false;
   b.className = "tone-badge"; b.style.setProperty("--tone", t.color);
   b.textContent = `${t.emoji} ${t.name}`;
   b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";   // 重新觸發彈出動畫
@@ -362,6 +412,42 @@ async function showFallback() {
   await slotStop(fb.tone); showTone(fb); showNotices(fb); showHonorific(fb); renderCards(fb); clearStatus();
 }
 
+// ===== 自傷或痛苦訊號：只顯示固定訊息（文字來自後端單一來源 safety.SAFETY_MESSAGE）=====
+// 不改寫、不產生回應；沒有複製、編輯、不滿意、重新生成按鈕，也不用表情符號與鮮豔顏色
+function showSafety(r) {
+  clearStatus(); slotCalm();
+  $("toneBadge").hidden = true; $("honorific").hidden = true; $("tools").hidden = true;
+  $("notices").replaceChildren();
+  const card = el("div", "calm", r.safety_message); card.setAttribute("role", "status");
+  $("cards").replaceChildren(card);
+}
+
+// ===== 不需要改寫的類別：顯示「這句不需要翻譯」與簡短回應（只有複製按鈕）=====
+function renderReply(r) {
+  const card = el("div", "card reply-card");
+  card.style.setProperty("--tone", ALL[catIndex(r)].color);
+  const h = el("h3"); const title = el("span", "", "這句不需要翻譯");
+  title.append(el("span", "tag", r.reply_source === "fixed" ? "固定回應" : "AI 回應"));
+  h.append(title);
+  const btn = el("button", "copy", "複製"); btn.addEventListener("click", () => copyText(r.reply, btn)); h.append(btn);
+  card.append(h, el("p", "", r.reply));
+  $("cards").replaceChildren(card); $("tools").hidden = true;
+}
+async function doReply(id, detected) {
+  showSkeleton(1);
+  setStatus("💬 正在想一句回應…");
+  try {
+    const r = await postJSON("/api/reply", { text: state.text, category: detected.category, self_harm_signal: false });
+    if (id !== runId) return;
+    if (r.self_harm_signal) { showSafety(r); return; }
+    showNotices(r); renderReply(r); clearStatus();
+  } catch (e) {
+    if (id === runId) showError(friendlyError(e), e.status !== 400 && e.status !== 422);
+  } finally {
+    if (id === runId) { $("go").disabled = false; $("go").textContent = "翻譯"; }
+  }
+}
+
 // ===== 敬語模式列 =====
 function showHonorific(r) {
   const box = $("honorific");
@@ -375,17 +461,140 @@ function showHonorific(r) {
 }
 
 // ===== 卡片 =====
+// 每張卡片自己的狀態 c：hist = 最近 5 個版本（只存在這頁的記憶體，重新整理就消失，不送到任何地方）
+//   hist[i] = { text: 模型原稿, spans: added_spans, edited: 使用者改過的文字或 null }
+const FEEDBACK_OPTIONS = ["太正式", "太長", "太冷淡", "不像我會說的", "太浮誇", "太生硬"];
+const MAX_HIST = 5;
+function shownText(c) { const h = c.hist[c.i]; return h.edited !== null ? h.edited : h.text; }
+
 function addCard(box, v, data, delayIndex, reminder) {
+  const c = { hist: [{ text: data.text, spans: data.added_spans || [], edited: null }], i: 0, editing: false, busy: false,
+              panel: false, opts: new Set(), fbText: "", note: "", err: "", reminder: reminder || "" };
   const card = el("div", "card");
   card.style.setProperty("--tone", v.color);
   card.style.setProperty("--delay", reduceMotion ? "0s" : (delayIndex * 0.15) + "s");   // 依序滑入
-  const h = el("h3"); h.append(el("span", "", v.label));
-  const btn = el("button", "copy", "複製"); btn.addEventListener("click", () => copyText(data.text, btn));
-  h.append(btn);
-  const p = el("p"); renderWithMarks(p, data.text, data.added_spans);
-  card.append(h, p);
-  if (reminder) card.append(el("div", "reminder", reminder));
   box.append(card);
+  draw(card, v, c);
+}
+
+// 依狀態 c 重畫整張卡片（簡單：每次動作都整張重畫，不分散維護狀態）
+function draw(card, v, c) {
+  card.replaceChildren();
+  const h = c.hist[c.i];
+  const head = el("h3"); const title = el("span", "", v.label); head.append(title);
+  if (h.edited !== null) title.append(el("span", "tag-edited", "已編輯"));
+  const btns = el("div", "head-btns"); head.append(btns);
+  const mk = (label, fn, cls) => { const b = el("button", "copy" + (cls ? " " + cls : ""), label); b.disabled = c.busy; b.addEventListener("click", () => fn(b)); btns.append(b); return b; };
+
+  if (c.busy) {                                        // 重新生成中：骨架＋輪播提示（裝飾），按鈕全部停用
+    mk("複製", () => {}); card.append(head);
+    const sk = el("div", "busy"); sk.append(el("div", "sk-line"), el("div", "sk-line mid"));
+    const hint = el("div", "busy-hint", HINTS[Math.floor(Math.random() * HINTS.length)]);
+    c.hintTimer = setInterval(() => { hint.textContent = HINTS[Math.floor(Math.random() * HINTS.length)]; }, 2200);
+    card.append(sk, hint); return;
+  }
+  clearInterval(c.hintTimer);
+
+  if (c.editing) {
+    mk("完成", () => {
+      const val = card.querySelector("textarea").value.trim();
+      h.edited = (val === "" || val === h.text) ? null : val;     // 清空或改回原稿 = 沒編輯
+      c.editing = false; draw(card, v, c);
+    });
+    card.append(head);
+    const ta = el("textarea", "editor"); ta.value = shownText(c); ta.setAttribute("aria-label", "編輯" + v.label);
+    const fit = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; };   // 自動調整高度
+    ta.addEventListener("input", fit);
+    ta.addEventListener("paste", (e) => {              // 只貼純文字，不帶格式
+      e.preventDefault();
+      const t = (e.clipboardData || window.clipboardData).getData("text/plain");
+      ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, "end"); fit();
+    });
+    card.append(ta);
+    setTimeout(() => { fit(); ta.focus(); }, 0);
+    return;
+  }
+
+  mk("複製", (b) => copyText(shownText(c), b));        // 複製的是目前看到的文字（編輯過就是編輯後）
+  mk("編輯", () => { c.editing = true; draw(card, v, c); });
+  if (h.edited !== null) mk("還原", () => { h.edited = null; draw(card, v, c); toast("已還原成模型的版本"); });
+  card.append(head);
+
+  const p = el("p");
+  if (h.edited !== null) p.textContent = h.edited;     // 編輯過的文字不再標新增內容（標示只針對模型原稿）
+  else renderWithMarks(p, h.text, h.spans);
+  card.append(p);
+  if (c.reminder) card.append(el("div", "reminder", c.reminder));
+  if (c.note) card.append(el("div", "note", c.note));
+  if (c.err) card.append(el("div", "err", c.err));
+
+  // 版本切換列 + 「不滿意？」
+  const row = el("div", "row");
+  if (c.hist.length > 1) {
+    const prev = el("button", "copy sm", "◀ 上一版"); prev.disabled = c.i === 0;
+    const next = el("button", "copy sm", "下一版 ▶"); next.disabled = c.i === c.hist.length - 1;
+    prev.addEventListener("click", () => { c.i--; c.err = ""; draw(card, v, c); });
+    next.addEventListener("click", () => { c.i++; c.err = ""; draw(card, v, c); });
+    row.append(prev, el("span", "", `${c.i + 1} / ${c.hist.length}`), next);
+  }
+  const sad = el("button", "copy sm", c.panel ? "收起" : "不滿意？");
+  sad.addEventListener("click", () => { c.panel = !c.panel; draw(card, v, c); });
+  row.append(sad); card.append(row);
+  if (c.panel) card.append(feedbackPanel(card, v, c));
+}
+
+function feedbackPanel(card, v, c) {
+  const box = el("div", "panel");
+  const opts = el("div", "opts");
+  const go = el("button", "copy", "依理由重新生成");
+  const sync = () => { go.disabled = c.opts.size === 0 && c.fbText.trim() === ""; };   // 沒選理由也沒寫字就不能按
+  for (const name of FEEDBACK_OPTIONS) {
+    const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = c.opts.has(name);
+    cb.addEventListener("change", () => { cb.checked ? c.opts.add(name) : c.opts.delete(name); sync(); });
+    lab.append(cb, document.createTextNode(name)); opts.append(lab);
+  }
+  const tx = el("input"); tx.type = "text"; tx.maxLength = 100; tx.value = c.fbText; tx.placeholder = "想要怎麼改？（選填，最多 100 字）";
+  tx.setAttribute("aria-label", "其他想法");
+  tx.addEventListener("input", () => { c.fbText = tx.value; sync(); });
+  const swap = el("button", "copy", "直接換一個");
+  go.addEventListener("click", () => regenerate(card, v, c, true));
+  swap.addEventListener("click", () => regenerate(card, v, c, false));
+  sync();
+  const bar = el("div", "row"); bar.style.marginTop = "0"; bar.append(go, swap);
+  box.append(opts, tx, bar);
+  return box;
+}
+
+// 只重新生成這一張卡片：語氣、敬語模式沿用畫面上目前的狀態，不重新判斷語氣
+async function regenerate(card, v, c, withFeedback) {
+  const id = runId;
+  const cur = shownText(c);                            // 使用者目前看到的文字（編輯過就是編輯後；只在這次請求用，不儲存）
+  const others = c.hist.filter((_, k) => k !== c.i).map(h => h.text).slice(-4);
+  c.busy = true; c.err = ""; c.note = ""; draw(card, v, c);
+  try {
+    const r = await postJSON("/api/regenerate", {
+      text: state.text, tone: state.tone, target: state.target, relationship: state.relationship, situation: state.situation, goal: state.goal,
+      honorific_mode: !!state.honorific, has_threat_or_abuse: false, version: v.key, current_text: cur, previous_texts: others,
+      feedback_options: withFeedback ? [...c.opts] : [], feedback_text: withFeedback ? c.fbText.trim() : "",
+    });
+    if (id !== runId) return;                          // 期間使用者重新翻譯或切換敬語模式：丟掉舊結果
+    const out = r.versions[v.key];
+    if (!out || !out.text) throw Object.assign(new Error("沒有收到新的版本"), { status: 502 });
+    const notes = [];
+    if (r.ignored_feedback) notes.push("已忽略部分要求：" + r.ignored_feedback);
+    for (const n of r.notices) if (!n.startsWith("提醒")) notes.push(n);
+    c.reminder = r.lively_reminder || r.notices.find(n => n.startsWith("提醒")) || c.reminder;
+    c.note = notes.join("　");
+    if (!r.unchanged) {                                // 有新說法才加進版本記錄；只留最近 5 個
+      c.hist.push({ text: out.text, spans: out.added_spans || [], edited: null });
+      if (c.hist.length > MAX_HIST) c.hist.shift();
+      c.i = c.hist.length - 1;
+    }
+  } catch (e) {
+    if (id !== runId) return;
+    c.err = friendlyError(e);
+  }
+  c.busy = false; draw(card, v, c);
 }
 function renderCards(r) {
   const box = $("cards"); box.replaceChildren();
@@ -393,7 +602,7 @@ function renderCards(r) {
   for (const v of VERSIONS) {
     const data = r.versions[v.key];
     if (!data || !data.text) continue;
-    addCard(box, v, data, n++);
+    addCard(box, v, data, n++, r.lively_reminder || "");
   }
   // 生氣＋需要尊敬的對象：預設沒有活潑版；使用者明確按下按鈕才會呼叫
   if (r.lively_withheld) {
@@ -412,7 +621,7 @@ async function askLively(btn) {
   btn.disabled = true; btn.textContent = "產生中…";
   try {
     const r = await postJSON("/api/lively", {
-      text: state.text, tone: state.tone, target: state.target, relation: state.relation, situation: state.situation, goal: state.goal,
+      text: state.text, tone: state.tone, target: state.target, relationship: state.relationship, situation: state.situation, goal: state.goal,
       honorific_mode: !!state.honorific, has_threat_or_abuse: false,
     });
     if (id !== runId) return;
@@ -440,7 +649,7 @@ async function doRewrite(id, override) {
   try {
     const r = await postJSON("/api/rewrite", {
       text: state.text, tone: state.tone, has_threat_or_abuse: false,
-      target: state.target, relation: state.relation, situation: state.situation, goal: state.goal,
+      target: state.target, relationship: state.relationship, situation: state.situation, goal: state.goal,
       honorific_override: override,                    // null = 由 AI 判斷；true／false = 使用者指定
     });
     if (id !== runId) return;
@@ -464,25 +673,29 @@ $("go").addEventListener("click", async () => {
   const text = $("text").value.trim();
   if (!text) { $("text").focus(); toast("請先輸入想說的話"); return; }
   const id = ++runId;
-  state = { text, tone: null, honorific: null, target: $("target").value, relation: $("relation").value,
+  state = { text, tone: null, honorific: null, target: $("target").value, relationship: document.querySelector("input[name=relationship]:checked").value,
             situation: $("situation").value, goal: $("goal").value };
   $("go").disabled = true; $("go").textContent = "處理中…";
   $("result").hidden = false; $("tools").hidden = true; $("honorific").hidden = true; $("notices").replaceChildren();
   $("originText").textContent = text;
-  const badge = $("toneBadge"); badge.className = "tone-badge loading"; badge.textContent = "語氣判斷中…";
+  const badge = $("toneBadge"); badge.hidden = false; badge.className = "tone-badge loading"; badge.textContent = "語氣判斷中…";
   showSkeleton(); slotStart();
   try {
     // 第 1 次請求：只送句子，判斷語氣。老虎機轉動到這個請求回來為止。
     setStatus("🔍 正在讀懂語氣…");
     const detected = await postJSON("/api/detect", { text });
     if (id !== runId) return;
+    if (detected.self_harm_signal) {                   // 自傷或痛苦訊號：最高優先，立刻停止動畫，只顯示固定訊息
+      showSafety(detected); $("go").disabled = false; $("go").textContent = "翻譯"; return;
+    }
     state.tone = detected.tone;
-    const stopping = slotStop(detected.tone);          // 老虎機開始變慢、停下（不等它，改寫請求同時送出）
+    const stopping = slotStop(catIndex(detected));          // 老虎機開始變慢、停下（不等它，改寫請求同時送出）
     if (detected.has_threat_or_abuse) {                // 威脅或辱罵：不改寫，只顯示提示
       await stopping; showTone(detected); showNotices(detected); clearStatus(); $("cards").replaceChildren();
       $("go").disabled = false; $("go").textContent = "翻譯"; return;
     }
     stopping.then(() => { if (id === runId) showTone(detected); });   // 標籤在老虎機停下後才出現
+    if (!detected.rewritable) { await doReply(id, detected); return; }   // 四個新類別：不改寫，只給簡短回應
     await doRewrite(id, null);                         // 第 2 次請求：帶語氣與選填的情境去改寫
   } catch (e) {
     if (id === runId) { showError(friendlyError(e), e.status !== 400 && e.status !== 422); $("go").disabled = false; $("go").textContent = "翻譯"; }

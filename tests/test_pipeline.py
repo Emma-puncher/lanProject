@@ -26,6 +26,9 @@ def make_fake_generate(tone=1, abuse=False, calls=None, honorific=False, target_
             calls.append((system, user_input, schema_model))
         if schema_model is llm.ToneDetection:
             return llm.ToneDetection(tone=tone, has_threat_or_abuse=abuse)
+        if schema_model is llm.CategoryDetection:        # 網頁／translate() 用的新偵測
+            cat = {v: k for k, v in strategies_v2.CATEGORY_TO_TONE.items()}[tone]
+            return llm.CategoryDetection(category=cat, has_threat_or_abuse=abuse, self_harm_signal=False)
         if schema_model is llm.RewritesHonorific:
             return llm.RewritesHonorific(gentle=llm.Version(text="G", added_spans=[]),
                                          formal=llm.Version(text="F", added_spans=[]),
@@ -101,8 +104,8 @@ def test_abuse_flag_skips_rewrite(fake_key, monkeypatch):
 
 def test_invalid_tone_code_raises(fake_key, monkeypatch):
     monkeypatch.setattr(llm, "generate", make_fake_generate(tone=9))
-    with pytest.raises(ValueError):
-        pipeline.translate("隨便一句")
+    with pytest.raises(ValueError):                       # 舊的語氣偵測（detect_tone）：模型回傳不存在的代號就報錯
+        pipeline.detect_tone("隨便一句")
 
 
 def test_direct_rewrite_has_no_tone(fake_key, monkeypatch):
@@ -144,6 +147,8 @@ def test_dropped_spans_counted_in_result(fake_key, monkeypatch):
     def fake(system, user_input, schema_model):
         if schema_model is llm.ToneDetection:
             return llm.ToneDetection(tone=5, has_threat_or_abuse=False)
+        if schema_model is llm.CategoryDetection:
+            return llm.CategoryDetection(category="refusal", has_threat_or_abuse=False, self_harm_signal=False)
         return llm.RewritesHonorific(gentle=llm.Version(text="這週不行，下次再約", added_spans=["下次再約", "編出來的"]),
                                      formal=llm.Version(text="F", added_spans=[]),
                                      lively=llm.Version(text="L", added_spans=[]),

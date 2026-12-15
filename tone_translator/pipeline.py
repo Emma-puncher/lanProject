@@ -7,7 +7,7 @@
 import re
 from dataclasses import dataclass, field
 
-from . import config, demo, llm, strategies, strategies_v2
+from . import config, demo, llm, safety, strategies, strategies_v2
 
 
 @dataclass
@@ -24,8 +24,19 @@ class Result:
     honorific_source: str = ""             # "model"（模型判斷）／"override"（使用者手動指定）／"default"（沒填對象，預設關）
     target_type: str = ""                  # 偵測到的對象類型，例如「老師」
     lively_withheld: bool = False          # 生氣＋需要尊敬的對象：預設不產生活潑版（可按需產生）
+    ignored_feedback: str = ""             # 重新生成時，模型說明「忽略了回饋的哪一部分」
+    unchanged: bool = False                # 重新生成後文字仍與目前文字相同（重試一次也一樣）
+    retried: bool = False                  # 重新生成時是否因為「文字相同」自動重試過
     filtered_spans: int = 0                # 被「規則過濾」丟掉的 added_spans 數量（原句／欄位內容、或只有客套詞）
     dropped_spans: int = 0                 # 模型標的 added_spans 中，不是 text 子字串而被丟棄的數量
+    lively_reminder: str = ""              # 活潑版卡片上要附的一行提醒（生氣＋需尊敬對象，且活潑版真的產生時）
+    relationship: str = "unspecified"      # 使用者選的關係三級（只在敬語模式開時改變規則）
+    category: str | None = None            # 偵測類別：六類之一或 positive／chat／low／other
+    rewritable: bool = True                # False = 不需要改寫（四個新類別，或自傷訊號）
+    self_harm_signal: bool = False         # 自傷或痛苦訊號（Gemini 判斷與本機關鍵字取聯集）；為真時只顯示固定訊息
+    safety_message: str = ""               # 自傷訊號時要顯示的固定訊息
+    reply: str = ""                        # 不需改寫的類別：簡短回應
+    reply_source: str = ""                 # "model"（Gemini）／"fixed"（固定備援句）
     prompt_version: str = "v2"
     notices: list = field(default_factory=list)   # 要顯示給使用者的提示
     demo: bool = False                     # True = 示範模式的假輸出
@@ -33,6 +44,20 @@ class Result:
 
 LIVELY_REMINDER = ("提醒：這是在「生氣＋需要尊敬的對象」的情境下，應你的要求才產生的活潑版。"
                    "語氣比較輕鬆，對長輩或上位者可能顯得不夠慎重，送出前請再想一想。")
+
+
+LIVELY_CLOSE_REMINDER = "這是對需要尊敬的對象說的生氣訊息，建議送出前再確認語氣。"   # 關係「很熟」時直接產生活潑版，附這行
+
+
+def _check_relationship(relationship: str) -> str:
+    if relationship not in strategies_v2.RELATIONSHIPS:
+        raise ValueError(f"不存在的關係：{relationship}")
+    return relationship
+
+
+def _relation_text(relation: str, relationship: str) -> str:
+    """輸入給模型的「關係：…」那一行：舊腳本的自由文字優先；網頁只有三級，未指定就不放這一行。"""
+    return relation.strip() or strategies_v2.RELATION_LABELS[relationship]
 
 
 def _check_text(text: str) -> str:
@@ -119,8 +144,84 @@ def detect_tone(text: str) -> Result:
     return result
 
 
+def _safety_stop(result: "Result", *texts: str, flag: bool = False) -> bool:
+    """自傷訊號檢查（優先於所有流程）：旗標為真，或本機關鍵字命中，就只留固定訊息、不產生任何內容。"""
+    if flag or any(safety.has_self_harm_keyword(t) for t in texts if t):
+        result.self_harm_signal, result.rewritable = True, False
+        result.safety_message = safety.SAFETY_MESSAGE
+        result.versions, result.notices = {}, []
+        return True
+    return False
+
+
+def detect_category(text: str) -> Result:
+    """網頁用的第一步：偵測類別（六類＋positive／chat／low／other）與兩個安全旗標。只看句子本身。
+
+    自傷訊號優先：本機關鍵字命中就直接結束，連 Gemini 也不呼叫；沒命中才呼叫 Gemini，
+    它回傳 self_harm_signal 為真時同樣只顯示固定訊息（兩者取聯集）。
+    """
+    text = _check_text(text)
+    use_demo = config.is_demo_mode()
+    result = Result(text=text, demo=use_demo)
+    if _safety_stop(result, text):
+        result.category = "other"
+        return result
+    if use_demo:
+        result.notices.append(f"目前是{demo.DEMO_LABEL}")
+        d = demo.detect_category(text)
+    else:
+        d = llm.generate(strategies_v2.DETECT_CATEGORY_SYSTEM, f"句子：{text}", llm.CategoryDetection)
+    result.category = d.category
+    result.has_threat_or_abuse = d.has_threat_or_abuse
+    if _safety_stop(result, flag=d.self_harm_signal):
+        result.notices = []
+        return result
+    if d.category in strategies_v2.CATEGORY_TO_TONE:
+        result.tone = strategies_v2.CATEGORY_TO_TONE[d.category]
+        result.tone_name = strategies_v2.TONES[result.tone]
+    else:
+        result.rewritable = False
+        result.tone_name = strategies_v2.CATEGORY_NAMES[d.category]
+    if d.has_threat_or_abuse:
+        result.notices.append("這句話含有明確的威脅或辱罵，不建議包裝成客氣的說法，請先冷靜或重新思考要說什麼。")
+    return result
+
+
+def reply_text(text: str, category: str, self_harm_signal: bool = False) -> Result:
+    """不需要改寫的類別（positive／chat／low／other）：產生 1–2 句簡短回應。
+
+    low 與 other 只用固定句、不呼叫 Gemini；positive、chat 呼叫 Gemini，失敗、429、逾時：改用固定句並附說明。
+    """
+    text = _check_text(text)
+    if category not in strategies_v2.NON_REWRITE_CATEGORIES:
+        raise ValueError(f"這個類別不產生回應：{category}")
+    use_demo = config.is_demo_mode()
+    result = Result(text=text, category=category, rewritable=False, demo=use_demo, tone_name=strategies_v2.CATEGORY_NAMES[category])
+    if _safety_stop(result, text, flag=self_harm_signal):
+        return result
+    fixed = strategies_v2.FIXED_REPLIES[category]
+    result.reply, result.reply_source = fixed, "fixed"
+    if use_demo:
+        result.notices.append(f"目前是{demo.DEMO_LABEL}（回應是固定句）")
+        return result
+    if category not in strategies_v2.GEMINI_REPLY_CATEGORIES:     # low、other：固定句
+        return result
+    try:
+        out = llm.generate(strategies_v2.build_reply_system(category), strategies_v2.build_reply_user(text), llm.ReplyOut)
+        if out.text.strip():
+            result.reply, result.reply_source = out.text.strip(), "model"
+    except llm.QuotaExceeded as e:
+        result.notices.append(f"Gemini 的使用額度暫時用完了，先用固定回應。（{e}）")
+    except llm.CallTimeout:
+        result.notices.append("等了 60 秒 Gemini 還是沒有回應，先用固定回應。")
+    except Exception as e:  # 連線、格式錯誤等
+        result.notices.append(f"回應服務暫時出了問題（{type(e).__name__}），先用固定回應。")
+    return result
+
+
 def rewrite_text(text: str, tone: int, target: str = "", relation: str = "", situation: str = "",
-                 goal: str = "", has_threat_or_abuse: bool = False, honorific_override: bool | None = None) -> Result:
+                 goal: str = "", has_threat_or_abuse: bool = False, honorific_override: bool | None = None,
+                 relationship: str = "unspecified", self_harm_signal: bool = False) -> Result:
     """第二步：依（第一步判斷出的）語氣改寫。對象與情境只用在這一步。
 
     敬語模式：
@@ -130,13 +231,17 @@ def rewrite_text(text: str, tone: int, target: str = "", relation: str = "", sit
     生氣＋敬語模式開：預設不產生活潑版（lively_withheld），要用 lively_text() 按需產生。
     """
     text = _check_text(text)
+    relationship = _check_relationship(relationship)
+    relation = _relation_text(relation, relationship)
     if tone not in strategies_v2.TONES:
         raise ValueError(f"不存在的語氣代號：{tone}")
     use_demo = config.is_demo_mode()
     result = Result(text=text, tone=tone, tone_name=strategies_v2.TONES[tone], demo=use_demo,
-                    has_threat_or_abuse=has_threat_or_abuse)
+                    has_threat_or_abuse=has_threat_or_abuse, relationship=relationship)
     if use_demo:
         result.notices.append(f"目前是{demo.DEMO_LABEL}")
+    if _safety_stop(result, text, target, situation, goal, flag=self_harm_signal):
+        return result
     if has_threat_or_abuse:  # 伺服器端再擋一次，不依賴前端
         result.notices.append("這句話含有明確的威脅或辱罵，不建議包裝成客氣的說法，請先冷靜或重新思考要說什麼。")
         return result
@@ -148,17 +253,19 @@ def rewrite_text(text: str, tone: int, target: str = "", relation: str = "", sit
         known, source = False, "default"
     else:
         known, source = None, "model"
-    include_lively = not (tone == 2 and known is True)   # 已確定要擋活潑版就不用請模型產生
+    # 生氣＋需尊敬對象：預設不產生活潑版；關係「很熟」例外，直接產生並附提醒
+    hide_lively = tone == 2 and relationship != "close"
+    include_lively = not (hide_lively and known is True)   # 已確定要擋活潑版就不用請模型產生
 
     if use_demo:
         if known is None:
             known, target_type = demo.classify_target(target)
-            include_lively = not (tone == 2 and known)
+            include_lively = not (hide_lively and known)
         else:
             target_type = demo.classify_target(target)[1] if target.strip() else ""
         rewrites = demo.rewrite(text, include_lively, known, target_type)
     else:
-        system = strategies_v2.build_rewrite_system(tone, include_lively, known)
+        system = strategies_v2.build_rewrite_system(tone, include_lively, known, relationship)
         user_input = strategies_v2.build_user_input(text, target, relation, situation, goal)
         rewrites = llm.generate(system, user_input, llm.RewritesHonorific)
 
@@ -166,11 +273,13 @@ def rewrite_text(text: str, tone: int, target: str = "", relation: str = "", sit
     result.honorific_mode, result.honorific_source = honorific, source
     result.target_type = rewrites.target_type.strip() if target.strip() else ""
     # 生氣＋需要尊敬的對象：不顯示活潑版（即使模型產生了也丟掉），只提示原因
-    if tone == 2 and honorific:
+    if tone == 2 and honorific and relationship != "close":
         include_lively = False
         result.lively_withheld = True
         who = f"（{result.target_type}）" if result.target_type else ""
         result.notices.append(f"語氣是生氣、對象是需要尊敬的人{who}，所以預設不提供活潑版。")
+    elif tone == 2 and honorific:                        # 關係很熟：直接產生活潑版，卡片附提醒
+        result.lively_reminder = LIVELY_CLOSE_REMINDER
     stats = {"filtered": 0}
     result.versions, result.dropped_spans = _to_versions(rewrites, include_lively, [text, target, relation, situation, goal], stats)
     result.filtered_spans = stats["filtered"]
@@ -178,14 +287,19 @@ def rewrite_text(text: str, tone: int, target: str = "", relation: str = "", sit
 
 
 def lively_text(text: str, tone: int, target: str = "", relation: str = "", situation: str = "", goal: str = "",
-                honorific_mode: bool = False, has_threat_or_abuse: bool = False) -> Result:
+                honorific_mode: bool = False, has_threat_or_abuse: bool = False, relationship: str = "unspecified",
+                self_harm_signal: bool = False) -> Result:
     """按需產生「只有活潑版」：使用者按下按鈕才會呼叫。結果附一行提醒。威脅或辱罵一樣不改寫。"""
     text = _check_text(text)
+    relationship = _check_relationship(relationship)
+    relation = _relation_text(relation, relationship)
     if tone not in strategies_v2.TONES:
         raise ValueError(f"不存在的語氣代號：{tone}")
     use_demo = config.is_demo_mode()
     result = Result(text=text, tone=tone, tone_name=strategies_v2.TONES[tone], demo=use_demo,
-                    has_threat_or_abuse=has_threat_or_abuse, honorific_mode=honorific_mode)
+                    has_threat_or_abuse=has_threat_or_abuse, honorific_mode=honorific_mode, relationship=relationship)
+    if _safety_stop(result, text, target, situation, goal, flag=self_harm_signal):
+        return result
     if use_demo:
         result.notices.append(f"目前是{demo.DEMO_LABEL}")
     if has_threat_or_abuse:
@@ -194,7 +308,7 @@ def lively_text(text: str, tone: int, target: str = "", relation: str = "", situ
     if use_demo:
         v = demo.lively(text)
     else:
-        system = strategies_v2.build_lively_system(tone, honorific_mode)
+        system = strategies_v2.build_lively_system(tone, honorific_mode, relationship)
         v = llm.generate(system, strategies_v2.build_user_input(text, target, relation, situation, goal), llm.Version)
     spans, dropped = clean_spans(v.text, v.added_spans)
     spans, result.filtered_spans = filter_spans(spans, [text, target, relation, situation, goal])
@@ -205,12 +319,13 @@ def lively_text(text: str, tone: int, target: str = "", relation: str = "", situ
 
 
 def translate(text: str, target: str = "", relation: str = "", situation: str = "", goal: str = "",
-              honorific_override: bool | None = None) -> Result:
+              honorific_override: bool | None = None, relationship: str = "unspecified") -> Result:
     """完整流程（一次做完兩步）。語氣只看句子本身；對象與情境只用在改寫階段。"""
-    detected = detect_tone(text)
-    if detected.has_threat_or_abuse:
+    detected = detect_category(text)
+    if detected.has_threat_or_abuse or not detected.rewritable:     # 威脅／辱罵、不需改寫的類別、自傷訊號：不改寫
         return detected
-    rewritten = rewrite_text(text, detected.tone, target, relation, situation, goal, honorific_override=honorific_override)
+    rewritten = rewrite_text(text, detected.tone, target, relation, situation, goal, honorific_override=honorific_override,
+                             relationship=relationship)
     # 合併提示：判斷階段的提示在前；示範提示只留一則
     rewritten.notices = detected.notices + [n for n in rewritten.notices if n not in detected.notices]
     return rewritten
@@ -252,3 +367,71 @@ def _to_versions(rewrites: llm.RewritesV2, include_lively: bool, context: list |
         versions[key] = {"text": v.text, "added_spans": spans}
         dropped_total += dropped
     return versions, dropped_total
+
+
+def _same_text(a: str, b: str) -> bool:
+    """去除標點、空白、表情符號後比較兩段文字是否相同。"""
+    norm = lambda t: re.sub(r"[\W_]+", "", t)  # noqa: E731
+    return norm(a) == norm(b)
+
+
+def regenerate_text(text: str, tone: int, version: str, current_text: str, target: str = "", relation: str = "",
+                    situation: str = "", goal: str = "", honorific_mode: bool = False, feedback_options: list | None = None,
+                    feedback_text: str = "", previous_texts: list | None = None, has_threat_or_abuse: bool = False,
+                    relationship: str = "unspecified", self_harm_signal: bool = False) -> Result:
+    """只重新生成一張卡片（一個版本）。不重新判斷語氣，語氣與敬語模式沿用畫面上的狀態。
+
+    - 使用者的回饋只放進提示詞的「回饋區塊」當風格偏好，不能放寬任何安全與「不新增資訊」規則。
+    - 新文字和目前文字相同（去除標點空白後）→ 自動重試一次並加強指示；仍然相同就標 unchanged。
+    - 只保留最近 5 個「已出現過的版本」交給模型避免重複；後端不儲存任何內容。
+    """
+    text = _check_text(text)
+    relationship = _check_relationship(relationship)
+    relation = _relation_text(relation, relationship)
+    if tone not in strategies_v2.TONES:
+        raise ValueError(f"不存在的語氣代號：{tone}")
+    if version not in strategies_v2.VERSION_KEYS:
+        raise ValueError(f"不存在的版本：{version}")
+    options = [o for o in (feedback_options or []) if o in strategies_v2.FEEDBACK_OPTIONS]   # 只接受固定選項
+    feedback_text = (feedback_text or "").strip()[:100]
+    previous = [t for t in (previous_texts or []) if isinstance(t, str) and t.strip()][-5:]
+    use_demo = config.is_demo_mode()
+    result = Result(text=text, tone=tone, tone_name=strategies_v2.TONES[tone], demo=use_demo,
+                    has_threat_or_abuse=has_threat_or_abuse, honorific_mode=honorific_mode, relationship=relationship)
+    if _safety_stop(result, text, current_text, feedback_text, target, situation, goal, flag=self_harm_signal):
+        return result
+    if use_demo:
+        result.notices.append(f"目前是{demo.DEMO_LABEL}")
+    if has_threat_or_abuse:
+        result.notices.append("這句話含有明確的威脅或辱罵，不建議包裝成客氣的說法，請先冷靜或重新思考要說什麼。")
+        return result
+
+    user_input = strategies_v2.build_regenerate_user(text, target, relation, situation, goal, current_text, previous,
+                                                     options, feedback_text)
+
+    def once(stronger: bool) -> llm.RegenerateOut:
+        if use_demo:
+            return demo.regenerate(text, current_text, feedback_text)
+        system = strategies_v2.build_regenerate_system(tone, version, honorific_mode, stronger, relationship)
+        out = llm.generate(system, user_input, llm.RegenerateOut)
+        if not out.text.strip():
+            raise RuntimeError("模型沒有回傳文字")
+        return out
+
+    out = once(False)
+    if _same_text(out.text, current_text):          # 沒換說法：加強指示再試一次
+        result.retried = True
+        out = once(True)
+        if _same_text(out.text, current_text):
+            result.unchanged = True
+            result.notices.append("這次沒有產生新的說法，可以再按一次或換個理由。")
+    spans, result.dropped_spans = clean_spans(out.text, out.added_spans)
+    spans, result.filtered_spans = filter_spans(spans, [text, target, relation, situation, goal])
+    result.versions = {version: {"text": out.text, "added_spans": spans}}
+    result.ignored_feedback = out.ignored_feedback.strip()
+    if version == "lively" and tone == 2 and honorific_mode:
+        if relationship == "close":                  # 很熟：和第一次產生時一樣附這行
+            result.lively_reminder = LIVELY_CLOSE_REMINDER
+        else:
+            result.notices.append(LIVELY_REMINDER)       # 生氣＋需尊敬對象的活潑版（按需產生）重新生成時，同樣附提醒
+    return result

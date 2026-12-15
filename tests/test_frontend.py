@@ -41,3 +41,23 @@ def test_product_name_dark_theme_and_honorific_ui():
     assert "敬語模式" in HTML and "honorific_override" in HTML and "/api/lively" in HTML
     assert "我知道風險，仍想看活潑版" in HTML and "裝飾" in HTML and "不代表真實進度" in HTML
     assert "transform: scale(" in HTML and "prefers-reduced-motion" in HTML
+
+
+def test_edit_and_regenerate_ui():
+    for s in ["編輯", "完成", "還原", "已編輯", "不滿意？", "依理由重新生成", "直接換一個", "上一版", "下一版",
+              "太正式", "太長", "太冷淡", "不像我會說的", "太浮誇", "太生硬", "/api/regenerate", "text/plain", "maxLength = 100"]:
+        assert s in HTML, s
+    assert "MAX_HIST = 5" in HTML
+    # 編輯內容只在瀏覽器：除了 regenerate 的 current_text 之外，不會被送去其他地方
+    assert HTML.count("fetch(") == 3                     # status、postJSON、fallback、postJSON 內部
+
+
+def test_relationship_segmented_control():
+    for s in ['name="relationship"', "未指定", "不熟", "普通", "很熟", "lively_reminder", "relationship: state.relationship"]:
+        assert s in HTML, s
+    assert 'id="relation"' not in HTML
+
+
+def test_new_categories_and_safety_ui():
+    for s in ["/api/reply", "self_harm_signal", "showSafety", "slotCalm", "這句不需要翻譯", "自述低落", "catIndex", "class=\"calm\"" if False else ".calm"]:
+        assert s in HTML, s

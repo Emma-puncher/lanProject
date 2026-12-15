@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import strategies_v2b_snapshot as strategies_v2  # noqa: E402  快照：與當時的提示詞相同，快取才會命中
+from _replay_guard import write_csv  # noqa: E402  重播時不覆寫既有結果
 from tone_translator import config, llm, pipeline  # noqa: E402
 
 OLD_RAW = ROOT / "results" / "product_v2_check_raw.jsonl"   # 唯讀
@@ -101,8 +102,8 @@ def main():
             "新v2溫和／活潑含書面詞或「的說」（關鍵字比對，僅供目視）": "、".join(found),
             "模型": model,
         })
-    pd.DataFrame(rows).to_csv(OUT, index=False, encoding="utf-8-sig")
-    print(f"已存 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
+    write_csv(pd.DataFrame(rows), OUT)
+    print(f"結果檔 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
 
 
 if __name__ == "__main__":

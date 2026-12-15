@@ -16,6 +16,8 @@ import re
 import threading
 import time
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from . import config
@@ -31,6 +33,20 @@ class ToneDetection(BaseModel):
 
     tone: int  # 0–5，對應 TONES
     has_threat_or_abuse: bool
+
+
+class CategoryDetection(BaseModel):
+    """網頁偵測的輸出格式：六類語氣＋四類不需改寫的類別，加上兩個安全布林欄位。"""
+
+    category: Literal["neutral", "urging", "angry", "hurt", "complaint", "refusal", "positive", "chat", "low", "other"]
+    has_threat_or_abuse: bool
+    self_harm_signal: bool
+
+
+class ReplyOut(BaseModel):
+    """不需改寫的句子的簡短回應。"""
+
+    text: str
 
 
 class Rewrites(BaseModel):
@@ -61,6 +77,12 @@ class RewritesHonorific(RewritesV2):
 
     honorific_mode: bool   # 對象是否需要尊敬（模型根據「對象」欄位判斷；使用者可手動覆寫）
     target_type: str       # 偵測到的對象類型的短字串，例如「老師」；沒填或無法判斷為空字串
+
+
+class RegenerateOut(Version):
+    """重新生成一張卡片的輸出：文字、added_spans，以及「被忽略的回饋」說明（沒有就是空字串）。"""
+
+    ignored_feedback: str
 
 
 # ---- 錯誤類型 ----

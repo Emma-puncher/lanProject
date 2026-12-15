@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from product_v2c_check import INPUTS  # noqa: E402  與上一輪完全相同的 5 個輸入
+from _replay_guard import write_csv  # noqa: E402  重播時不覆寫既有結果
 from tone_translator import config, llm, pipeline  # noqa: E402
 
 PREV_RAW = ROOT / "results" / "product_v2c_check_raw.jsonl"   # 唯讀：只用來取語氣判斷的快取
@@ -102,8 +103,8 @@ def main():
             "模型": model,
         })
     llm.generate = real_generate
-    pd.DataFrame(rows).to_csv(OUT, index=False, encoding="utf-8-sig")
-    print(f"已存 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
+    write_csv(pd.DataFrame(rows), OUT)
+    print(f"結果檔 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
 
 
 if __name__ == "__main__":

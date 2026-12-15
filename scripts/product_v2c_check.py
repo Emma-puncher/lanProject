@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import strategies_v2b_snapshot as old_prompt  # noqa: E402  第二輪調整前的提示詞（快照）
 import strategies_v2c_snapshot as new_prompt  # noqa: E402  快照：當時的提示詞（之後 strategies_v2.py 又調整過）
+from _replay_guard import write_csv  # noqa: E402  重播時不覆寫既有結果
 from tone_translator import config, llm, pipeline  # noqa: E402
 
 
@@ -61,6 +62,12 @@ def main():
         sys.exit("沒有金鑰，無法做真實檢查")
     # 重現當時的結果：用當時的提示詞，且不做後來加上的 added_spans 規則過濾
     # （放在 main() 裡，別的腳本 import 這個檔案時不會被改動 pipeline）
+    # 之後新增的「關係三級」介面：快照提示詞不認得 relationship，這裡補上相容層（未指定時提示詞與當時完全相同）
+    from tone_translator import strategies_v2 as _now
+    new_prompt.RELATIONSHIPS, new_prompt.RELATION_LABELS = _now.RELATIONSHIPS, _now.RELATION_LABELS
+    for _name in ("build_rewrite_system", "build_lively_system", "build_regenerate_system"):
+        if hasattr(new_prompt, _name):
+            setattr(new_prompt, _name, (lambda f: lambda *a, **k: f(*a[:f.__code__.co_argcount]))(getattr(new_prompt, _name)))
     pipeline.strategies_v2 = new_prompt
     pipeline.filter_spans = lambda spans, context: (spans, 0)
     model = config.get_model()
@@ -137,8 +144,8 @@ def main():
             "模型": model,
         })
     llm.generate = real_generate
-    pd.DataFrame(rows).to_csv(OUT, index=False, encoding="utf-8-sig")
-    print(f"已存 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
+    write_csv(pd.DataFrame(rows), OUT)
+    print(f"結果檔 {OUT.name}；本次呼叫 {n_calls} 次；模型 {model}")
 
 
 if __name__ == "__main__":

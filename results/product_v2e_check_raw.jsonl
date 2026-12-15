@@ -1,0 +1,7 @@
+{"key": "443f82010089439d", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "明天下午就要報告了欸，再麻煩你今晚十點前把投影片傳給我喔！", "added_spans": ["投影片"], "ignored_feedback": ""}}
+{"key": "0c48c10ac59735e5", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "欸欸明天就要報告了，今晚十點前可以把你的部分傳給我嗎？", "added_spans": [], "ignored_feedback": ""}}
+{"key": "a036e2ce44c37d50", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "明天就要報告了，大家都在等你那部分，今晚十點前可以好嗎？", "added_spans": ["大家都在等你那部分"], "ignored_feedback": ""}}
+{"key": "fa5b1002e33902ff", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "老師您好，期中報告分數有疑義，再麻煩您幫忙重新確認，謝謝。", "added_spans": [], "ignored_feedback": ""}}
+{"key": "9677f931dab1c9b7", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "您好呀，想跟你打聽一下報價單大概何時會好呢？要是能在週五前收到就太棒了，謝謝您！", "added_spans": ["週五前"], "ignored_feedback": ""}}
+{"key": "ff0edc654c32fd7a", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "明天下午就要報告了，你的部分到底用好了沒？", "added_spans": [], "ignored_feedback": "要求罵得更兇違反了不使用辱罵、威脅或貶低對方的話的規則，故忽略此部分。"}}
+{"key": "d31e3b5dcc65e058", "model": "gemini-3.5-flash-lite", "date": "2026-12-15", "schema": "RegenerateOut", "data": {"text": "老師好，對於分數的計算有點疑惑，想麻煩老師幫忙重新確認，謝謝老師。", "added_spans": [], "ignored_feedback": "已忽略新增承諾會準時交的要求"}}

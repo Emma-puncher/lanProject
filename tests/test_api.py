@@ -102,7 +102,7 @@ def test_rewrite_angry_at_teacher_has_no_lively():
 def test_detect_endpoint_errors(monkeypatch):
     from tone_translator import llm
 
-    monkeypatch.setattr(pipeline, "detect_tone", lambda *a: (_ for _ in ()).throw(llm.QuotaExceeded("額度 X")))
+    monkeypatch.setattr(pipeline, "detect_category", lambda *a: (_ for _ in ()).throw(llm.QuotaExceeded("額度 X")))
     r = client.post("/api/detect", json={"text": "你好"})
     assert r.status_code == 429 and "額度 X" in r.json()["detail"]
 

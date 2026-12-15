@@ -16,3 +16,4 @@ __pycache__/
 
 # 原始、未去識別化的資料不要進版本控制（labeled.csv 與去識別化資料可以）
 data/raw/
+scripts/_replay_out/

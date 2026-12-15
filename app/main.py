@@ -7,6 +7,8 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -23,7 +25,8 @@ class TranslateRequest(BaseModel):
 
     text: str = Field(max_length=500)
     target: str = Field(default="", max_length=50)      # 對象
-    relation: str = Field(default="", max_length=50)    # 關係親疏
+    # 關係三級（只在敬語模式開時改變口吻規則）；舊的自由文字欄位已移除
+    relationship: Literal["unspecified", "distant", "normal", "close"] = "unspecified"
     situation: str = Field(default="", max_length=200)  # 情境
     goal: str = Field(default="", max_length=100)       # 想達成的目標
 
@@ -52,6 +55,7 @@ class RewriteRequest(TranslateRequest):
 
     tone: int
     has_threat_or_abuse: bool = False
+    self_harm_signal: bool = False                      # 偵測階段的自傷旗標（後端另外還會用關鍵字再檢查一次）
     # 敬語模式的手動覆寫：None = 由模型根據「對象」判斷；True／False = 使用者指定
     honorific_override: bool | None = None
 
@@ -62,6 +66,29 @@ class LivelyRequest(TranslateRequest):
     tone: int
     honorific_mode: bool = False
     has_threat_or_abuse: bool = False
+    self_harm_signal: bool = False
+
+
+class RegenerateRequest(TranslateRequest):
+    """重新生成一張卡片。語氣與敬語模式沿用畫面上的狀態（不重新判斷）；後端不儲存任何內容。"""
+
+    tone: int
+    honorific_mode: bool = False
+    version: Literal["gentle", "formal", "lively"]
+    current_text: str = Field(max_length=500)                 # 目前顯示的文字（使用者編輯過就是編輯後的）
+    previous_texts: list[str] = Field(default_factory=list, max_length=5)   # 這張卡片已出現過的版本（避免重複）
+    feedback_options: list[str] = Field(default_factory=list, max_length=6)
+    feedback_text: str = Field(default="", max_length=100)
+    has_threat_or_abuse: bool = False
+    self_harm_signal: bool = False
+
+
+class ReplyRequest(BaseModel):
+    """不需要改寫的類別（positive／chat／low／other）：只送句子與類別。"""
+
+    text: str = Field(max_length=500)
+    category: Literal["positive", "chat", "low", "other"]
+    self_harm_signal: bool = False
 
 
 def _run(fn, *args):
@@ -81,27 +108,41 @@ def _run(fn, *args):
 @app.post("/api/detect")
 def detect(req: DetectRequest):
     """步驟 1：判斷語氣（網頁先呼叫這個，語氣標籤先出現）。"""
-    return _run(pipeline.detect_tone, req.text)
+    return _run(pipeline.detect_category, req.text)
 
 
 @app.post("/api/rewrite")
 def rewrite(req: RewriteRequest):
     """步驟 2：依語氣改寫成三個版本。"""
-    return _run(pipeline.rewrite_text, req.text, req.tone, req.target, req.relation, req.situation, req.goal,
-                req.has_threat_or_abuse, req.honorific_override)
+    return _run(pipeline.rewrite_text, req.text, req.tone, req.target, "", req.situation, req.goal,
+                req.has_threat_or_abuse, req.honorific_override, req.relationship, req.self_harm_signal)
 
 
 @app.post("/api/lively")
 def lively(req: LivelyRequest):
     """按需產生活潑版（結果附一行提醒）。"""
-    return _run(pipeline.lively_text, req.text, req.tone, req.target, req.relation, req.situation, req.goal,
-                req.honorific_mode, req.has_threat_or_abuse)
+    return _run(pipeline.lively_text, req.text, req.tone, req.target, "", req.situation, req.goal,
+                req.honorific_mode, req.has_threat_or_abuse, req.relationship, req.self_harm_signal)
+
+
+@app.post("/api/regenerate")
+def regenerate(req: RegenerateRequest):
+    """不滿意時只重新生成一張卡片（可帶回饋；回饋只當風格偏好，不能放寬規則）。"""
+    return _run(pipeline.regenerate_text, req.text, req.tone, req.version, req.current_text, req.target, "",
+                req.situation, req.goal, req.honorific_mode, req.feedback_options, req.feedback_text,
+                req.previous_texts, req.has_threat_or_abuse, req.relationship, req.self_harm_signal)
+
+
+@app.post("/api/reply")
+def reply(req: ReplyRequest):
+    """不需要改寫的句子：1–2 句簡短回應（other 與失敗時用固定句；自傷訊號只回固定訊息）。"""
+    return _run(pipeline.reply_text, req.text, req.category, req.self_harm_signal)
 
 
 @app.post("/api/translate")
 def translate(req: TranslateRequest):
     """一次做完兩步（API 用；網頁改用上面兩個端點）。"""
-    return _run(pipeline.translate, req.text, req.target, req.relation, req.situation, req.goal)
+    return _run(pipeline.translate, req.text, req.target, "", req.situation, req.goal, None, req.relationship)
 
 
 @app.get("/api/fallback")
